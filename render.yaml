@@ -5,6 +5,7 @@ services:
     name: kopi-kita-pos
     runtime: python
     plan: free
+    region: singapore  # closest to Malaysia
     buildCommand: python --version
     startCommand: python server.py
     healthCheckPath: /api/state
