@@ -1,0 +1,13 @@
+# Render: runs the Python backend (server.py, stdlib only - nothing to install).
+# Free plan: sleeps after 15 min idle; cafe.db starts again from the sample data after each restart/deploy.
+services:
+  - type: web
+    name: kopi-kita-pos
+    runtime: python
+    plan: free
+    buildCommand: python --version
+    startCommand: python server.py
+    healthCheckPath: /api/state
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7

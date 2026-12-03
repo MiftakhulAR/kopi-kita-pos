@@ -1,0 +1,5 @@
+cafe.db
+__pycache__/
+*.pyc
+.vercel/
+.claude/
