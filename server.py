@@ -93,8 +93,8 @@ def find_customer(name):
 
 def build_order(body):
     """Validate the request and build an unpaid Order. Nothing is changed yet."""
-    name = str(body.get("customer_name", "")).strip()
-    if not name or len(name) > 30:
+    name = str(body.get("customer_name", "")).strip() or "Walk-in"
+    if len(name) > 30:
         raise ValueError("Please enter the customer name (max 30 characters).")
     phone = parse_phone(body)
     customer = find_customer(name)

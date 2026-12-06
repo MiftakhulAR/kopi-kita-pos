@@ -224,6 +224,27 @@
   .modal-actions { display:flex; gap:10px; margin-top:22px; }
   .modal-actions .btn { flex:1; padding:12px; }
 
+  /* ---------- payment modal ---------- */
+  .pay-card { background:#fff; border-radius:18px; padding:22px; box-shadow:var(--shadow-lg); }
+  .pay-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .pay-head h4 { margin:0; font-size:17px; }
+  .pay-close { width:32px; height:32px; border:1px solid var(--line); background:var(--surface-2); border-radius:10px; cursor:pointer; font-size:18px; line-height:1; display:grid; place-items:center; color:var(--ink-2); }
+  .pay-close:hover { background:var(--brand-50); color:var(--brand); }
+  .pay-total { background:var(--surface-2); border:1px solid var(--line); border-radius:14px; padding:14px 16px; text-align:center; margin:14px 0; }
+  .pay-total small { display:block; font-size:11.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:600; }
+  .pay-total b { display:block; font-size:28px; letter-spacing:-.02em; color:var(--brand); margin-top:2px; }
+  .qr-card { border:2px solid #ed2d6b; border-radius:16px; padding:14px; text-align:center; background:#fff; margin-bottom:14px; }
+  .qr-badge { display:inline-block; background:#ed2d6b; color:#fff; font-size:11px; font-weight:700; letter-spacing:.06em; padding:3px 10px; border-radius:999px; margin-bottom:10px; }
+  .qr-card svg.qr-svg { width:176px; height:176px; display:block; margin:0 auto; border-radius:8px; }
+  .qr-status { display:inline-flex; align-items:center; gap:7px; font-size:12.5px; color:var(--ink-2); margin-top:10px; font-weight:500; }
+  .pulse-dot { width:8px; height:8px; border-radius:50%; background:var(--ok); animation:pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.4; transform:scale(.8); } }
+  .wallet-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+  .wallet-opt { border:1.5px solid var(--line); background:var(--surface-2); border-radius:12px; padding:11px 10px; cursor:pointer; font-weight:600; font-size:13px; text-align:center; transition:.12s; }
+  .wallet-opt:hover { border-color:var(--brand); }
+  .wallet-opt.on { border-color:var(--brand); background:var(--brand-50); color:var(--brand); }
+  .pay-card .modal-actions { margin-top:14px; }
+
   .credit { padding:18px 24px 26px; color:var(--muted); font-size:12px; text-align:center; border-top:1px dashed var(--line-2); }
   .credit b { color:var(--brand); }
   .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:11px 18px; border-radius:12px; box-shadow:var(--shadow-lg); z-index:3000; font-weight:500; animation:fade .2s; }
@@ -277,7 +298,7 @@
         <div class="ticket-body">
           <div class="section stack">
             <div class="label">Customer</div>
-            <input class="field" type="text" id="cname" list="clist" maxlength="30" placeholder="Customer name" autocomplete="off">
+            <input class="field" type="text" id="cname" list="clist" maxlength="30" placeholder="Walk-in (or enter customer name)" autocomplete="off">
             <datalist id="clist"></datalist>
             <input class="field" type="tel" id="cphone" maxlength="20" placeholder="Phone number, e.g. 012-345 6789" autocomplete="off">
             <div id="chint" class="hint"></div>
@@ -339,7 +360,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
 const S = { state:null, cart:[], filter:"All", view:"Register", queryResult:null, sizes:{}, search:"",
-            otype:"DINE_IN", pmethod:"CASH", pin:null, quote:null, quoteErr:null };
+            otype:"DINE_IN", pmethod:"CASH", pin:null, quote:null, quoteErr:null,
+            charging:false, ewallet:"Touch 'n Go", qrTimer:null };
 const rm = n => "RM" + Number(n).toFixed(2);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $ = id => document.getElementById(id);
@@ -398,21 +420,24 @@ function toast(msg) { const t = document.createElement("div"); t.className = "to
 
 // ---------- order form ----------
 function orderBody() {
-  const b = { customer_name:$("cname").value.trim(), phone:$("cphone").value.trim(), is_member:$("cmember").checked,
+  const b = { customer_name:$("cname").value.trim() || "Walk-in", phone:$("cphone").value.trim(), is_member:$("cmember").checked,
               items:S.cart, order_type:S.otype };
   if (S.otype === "DELIVERY") b.delivery = { address:$("addr").value.trim(), lat:S.pin?.[0], lng:S.pin?.[1] };
   return b;
 }
 
+const cartSubtotal = () => S.cart.reduce((a, l) => a + linePrice(l) * l.qty, 0);
+const currentTotal = () => S.quote ? S.quote.total : cartSubtotal();
+
 let quoteTimer;
 function requestQuote() {
   clearTimeout(quoteTimer);
+  if (!S.cart.length) { S.quote = null; S.quoteErr = null; renderSummary(); return; }
   quoteTimer = setTimeout(async () => {
-    if (!S.cart.length || !$("cname").value.trim()) { S.quote = null; S.quoteErr = null; renderSummary(); return; }
     try { S.quote = await api("/api/quote", orderBody()); S.quoteErr = null; }
     catch (e) { S.quote = null; S.quoteErr = e.message; }
     renderSummary();
-  }, 250);
+  }, 180);
 }
 
 function customerHint() {
@@ -420,16 +445,17 @@ function customerHint() {
   const c = S.state.customers.find(c => c.name.toLowerCase() === name.toLowerCase());
   $("memberbox").hidden = !name || !!c;
   $("cphone").placeholder = c && c.phone ? `On file: ${c.phone} (type to change)` : "Phone number, e.g. 012-345 6789" + (S.otype === "DELIVERY" ? " · required" : "");
-  $("chint").innerHTML = !name ? "Type a name — existing customers are suggested."
+  $("chint").innerHTML = !name
+    ? `<span class="tag guest">Walk-in</span> Default guest · or type a name for points &amp; member discount`
     : c ? `<span class="tag ${c.is_member ? "member" : "guest"}">${c.is_member ? ic("star", "solid") + " Member" : "Guest"}</span> ${esc(c.cid)}${c.is_member ? ` · <b>${c.points}</b> pts` : ""}${c.phone ? ` · ${ic("phone")} ${esc(c.phone)}` : ""}`
     : `<span class="tag new">${ic("plus")} New</span> ${esc(name)} will be saved after payment`;
 }
 
 function renderSummary() {
-  const q = S.quote, sub = S.cart.reduce((a, l) => a + linePrice(l) * l.qty, 0);
-  const total = q ? q.total : sub;
+  const q = S.quote, sub = cartSubtotal(), total = currentTotal();
+  const cname = $("cname").value.trim() || "Walk-in";
   $("ticketTitle").textContent = q ? `Order ${q.order_id}` : "New order";
-  $("ticketSub").textContent = q ? `${q.customer.name} · ${OT_LABEL[S.otype]}` : S.cart.length ? "Enter the customer name" : "Add items from the menu";
+  $("ticketSub").textContent = S.cart.length ? `${q ? q.customer.name : cname} · ${OT_LABEL[S.otype]}` : "Add items from the menu";
   $("sum").innerHTML = `<div><span>Subtotal</span><span>${rm(q ? q.subtotal : sub)}</span></div>` +
     (q && q.discount ? `<div class="disc"><span>Member discount 10%</span><span>−${rm(q.discount)}</span></div>` : "") +
     (q && S.otype === "DELIVERY" ? `<div><span>Delivery · ${q.distance_km} km</span><span>${q.delivery_fee ? rm(q.delivery_fee) : '<b style="color:var(--ok)">FREE</b>'}</span></div>` : "") +
@@ -438,13 +464,17 @@ function renderSummary() {
     (S.otype === "DELIVERY" ? `<span class="rule ${q.decisions.free_delivery ? "t" : "f"}">free_delivery(${q.order_id}) → ${q.decisions.free_delivery}</span>` : "") : "";
   $("err").innerHTML = S.quoteErr ? `<div class="alert err">${esc(S.quoteErr)}</div>` : "";
   const tendered = parseFloat($("tendered").value);
-  $("change").innerHTML = S.pmethod === "CASH" && q && !isNaN(tendered)
+  $("change").innerHTML = S.pmethod === "CASH" && S.cart.length && !isNaN(tendered)
     ? (tendered >= total ? `<div class="change ok"><span>Change</span><span>${rm(tendered - total)}</span></div>`
                          : `<div class="change bad"><span>Short</span><span>${rm(total - tendered)}</span></div>`) : "";
-  const cashOk = S.pmethod !== "CASH" || (!isNaN(tendered) && tendered >= total);
-  $("checkout").disabled = !q || !cashOk;
-  $("checkout").firstElementChild.textContent = !q ? "Charge" : !cashOk ? "Enter cash received" : `Charge · ${PM_LABEL[S.pmethod]}`;
+  $("checkout").disabled = !S.cart.length || S.charging;
+  $("checkout").firstElementChild.textContent = !S.cart.length ? "Charge" : S.charging ? "Processing..." : `Charge · ${PM_LABEL[S.pmethod]}`;
   $("payAmt").textContent = rm(total);
+}
+
+function closeModal() {
+  clearInterval(S.qrTimer); S.qrTimer = null;
+  $("modal").innerHTML = "";
 }
 
 function resetOrder() {
@@ -456,17 +486,128 @@ function resetOrder() {
   renderMenu(); renderCart(); customerHint(); renderSummary();
 }
 
+function dummyQrSvg(seedText) {
+  let h = 2166136261;
+  for (let i = 0; i < seedText.length; i++) h = Math.imul(h ^ seedText.charCodeAt(i), 16777619);
+  const n = 21, finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+  const inFinder = (r, c, fr, fc) => {
+    const dr = r - fr, dc = c - fc;
+    return dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4);
+  };
+  let rects = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    let dark = false;
+    if (r < 7 && c < 7) dark = inFinder(r, c, 0, 0);
+    else if (r < 7 && c >= n - 7) dark = inFinder(r, c, 0, n - 7);
+    else if (r >= n - 7 && c < 7) dark = inFinder(r, c, n - 7, 0);
+    else if (!finder(r, c) && !((r === 7 && (c < 8 || c >= n - 8)) || (c === 7 && (r < 8 || r >= n - 8)) || (r === n - 8 && c < 8) || (c === n - 8 && r < 8))) {
+      h = Math.imul(h ^ (r * 31 + c), 16777619);
+      dark = (h >>> 0) % 10 < 5;
+    }
+    if (dark) rects += `<rect x="${c + 1}" y="${r + 1}" width="1" height="1"/>`;
+  }
+  return `<svg class="qr-svg" viewBox="0 0 ${n + 2} ${n + 2}" fill="#2a1418" shape-rendering="crispEdges"><rect width="${n + 2}" height="${n + 2}" fill="#fff"/>${rects}</svg>`;
+}
+
+function updateModalCash() {
+  const input = $("mtendered"), btn = $("mconfirm"), chg = $("mchange");
+  if (!input || !btn || !chg) return;
+  const total = S.quote.total, val = parseFloat(input.value), ok = !isNaN(val) && val >= total;
+  chg.innerHTML = isNaN(val) ? ""
+    : ok ? `<div class="change ok"><span>Change</span><span>${rm(val - total)}</span></div>`
+         : `<div class="change bad"><span>Short</span><span>${rm(total - val)}</span></div>`;
+  btn.disabled = !ok || S.charging;
+  btn.textContent = ok ? `Confirm Payment · ${rm(total)}` : "Enter valid cash";
+}
+
+function openPaymentModal() {
+  const q = S.quote, total = q.total;
+  let body = "";
+  if (S.pmethod === "CASH") {
+    const startVal = ($("tendered").value && parseFloat($("tendered").value) >= 0) ? parseFloat($("tendered").value).toFixed(2) : total.toFixed(2);
+    body = `<div class="stack">
+      <div class="label" style="margin-bottom:0">Cash Received (RM)</div>
+      <input class="field" type="number" id="mtendered" min="0" step="0.10" value="${startVal}">
+      <div class="quick"><button type="button" data-mcash="exact">Exact</button><button type="button" data-mcash="20">RM20</button><button type="button" data-mcash="50">RM50</button><button type="button" data-mcash="100">RM100</button></div>
+      <div id="mchange"></div>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn ghost" data-close="1">Cancel</button><button type="button" class="btn" id="mconfirm">Confirm Payment</button></div>`;
+  } else if (S.pmethod === "QR") {
+    body = `<div class="qr-card">
+      <div class="qr-badge">DUITNOW QR · SIMULATED</div>
+      ${dummyQrSvg(`${q.order_id}:${total.toFixed(2)}`)}
+      <div class="muted" style="margin-top:8px">Kopi Kita Café · Order ${esc(q.order_id)}</div>
+      <div class="qr-status"><span class="pulse-dot"></span><span>Waiting for customer scan · <b id="qrtimer">05:00</b></span></div>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn ghost" data-close="1">Cancel</button><button type="button" class="btn" id="mconfirm">${ic("check")} Simulate Paid</button></div>`;
+  } else {
+    const wallets = ["Touch 'n Go", "GrabPay", "Boost", "ShopeePay"];
+    body = `<div class="label">Select E-Wallet Provider</div>
+      <div class="wallet-grid">${wallets.map(w => `<button type="button" class="wallet-opt ${S.ewallet === w ? "on" : ""}" data-wallet="${esc(w)}">${esc(w)}</button>`).join("")}</div>
+      <div class="hint" style="justify-content:center;margin-bottom:6px">${ic("smartphone")} Simulated e-wallet authorization (no real charge)</div>
+      <div class="modal-actions"><button type="button" class="btn ghost" data-close="1">Cancel</button><button type="button" class="btn" id="mconfirm">${ic("check")} Approve ${esc(S.ewallet)}</button></div>`;
+  }
+  $("modal").innerHTML = `<div class="overlay" data-close="1"><div class="modal"><div class="pay-card">
+    <div class="pay-head"><div><h4>${PM_LABEL[S.pmethod]} Payment</h4><div class="muted">${esc(q.order_id)} · ${esc(q.customer.name)} · ${OT_LABEL[S.otype]}</div></div>
+      <button type="button" class="pay-close" data-close="1" aria-label="Close">×</button></div>
+    <div class="pay-total"><small>Amount Due</small><b>${rm(total)}</b></div>
+    ${body}
+  </div></div></div>`;
+  if (S.pmethod === "CASH") { updateModalCash(); $("mtendered")?.select(); }
+  if (S.pmethod === "QR") {
+    let sec = 300;
+    clearInterval(S.qrTimer);
+    S.qrTimer = setInterval(() => {
+      sec = Math.max(0, sec - 1);
+      const el = $("qrtimer");
+      if (!el) return clearInterval(S.qrTimer);
+      el.textContent = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+    }, 1000);
+  }
+}
+
 async function doCheckout() {
-  $("checkout").disabled = true;
+  if (!S.cart.length || S.charging) return;
+  clearTimeout(quoteTimer);
+  S.charging = true; renderSummary();
   try {
+    S.quote = await api("/api/quote", orderBody());
+    S.quoteErr = null;
+  } catch (e) {
+    S.quote = null; S.quoteErr = e.message;
+    S.charging = false; renderSummary();
+    toast(e.message);
+    return;
+  }
+  S.charging = false; renderSummary();
+  const tendered = parseFloat($("tendered").value);
+  if (S.pmethod === "CASH" && !isNaN(tendered) && tendered >= S.quote.total) {
+    await submitOrder(tendered);
+  } else {
+    openPaymentModal();
+  }
+}
+
+async function submitOrder(tendered) {
+  if (S.charging) return;
+  S.charging = true; renderSummary();
+  const btn = $("mconfirm");
+  if (btn) { btn.disabled = true; btn.textContent = S.pmethod === "CASH" ? "Processing..." : "Verifying payment..."; }
+  try {
+    await new Promise(r => setTimeout(r, S.pmethod === "CASH" ? 220 : 450));
     const body = orderBody();
-    body.payment = { method:S.pmethod, tendered: S.pmethod === "CASH" ? parseFloat($("tendered").value) : undefined };
+    body.payment = { method:S.pmethod, tendered: S.pmethod === "CASH" ? tendered : undefined };
     const r = await api("/api/order", body);
+    clearInterval(S.qrTimer); S.qrTimer = null;
     showReceipt(r);
     resetOrder();
     await refresh();
   } catch (e) {
+    closeModal();
     S.quoteErr = e.message; renderSummary();
+    toast(e.message);
+  } finally {
+    S.charging = false; renderSummary();
   }
 }
 
@@ -757,8 +898,8 @@ async function checkCustomer(cid) {
 
 // ---------- events ----------
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-sz],[data-add],[data-f],[data-q],[data-v],[data-ex],[data-act],[data-ot],[data-pm],[data-cash],[data-close],button,a") || e.target, d = t.dataset;
-  if (d.close && e.target === t) { $("modal").innerHTML = ""; return; }
+  const t = e.target.closest("[data-sz],[data-add],[data-f],[data-q],[data-v],[data-ex],[data-act],[data-ot],[data-pm],[data-cash],[data-mcash],[data-wallet],[data-close],button,a") || e.target, d = t.dataset;
+  if (d.close && (e.target === t || t.tagName === "BUTTON")) { closeModal(); return; }
   if (d.sz) { const [code, size] = d.sz.split(":"); S.sizes[code] = size; renderMenu(); }
   else if (d.add) { if (!t.classList.contains("out")) addToCart(d.add); }
   else if (d.f) { S.filter = d.f; renderMenu(); }
@@ -782,7 +923,21 @@ document.addEventListener("click", async e => {
     $("pnote").textContent = d.pm === "QR" ? "Customer scans the cafe's DuitNow QR (simulated, no real money)." : d.pm === "EWALLET" ? "Simulated e-wallet payment (Touch 'n Go, GrabPay)." : "";
     renderSummary();
   }
-  else if (d.cash) { $("tendered").value = d.cash === "exact" ? (S.quote?.total ?? "") : d.cash; renderSummary(); }
+  else if (d.cash) { $("tendered").value = d.cash === "exact" ? currentTotal().toFixed(2) : d.cash; renderSummary(); }
+  else if (d.mcash) {
+    $("mtendered").value = d.mcash === "exact" ? S.quote.total.toFixed(2) : d.mcash;
+    $("tendered").value = $("mtendered").value;
+    updateModalCash(); renderSummary();
+  }
+  else if (d.wallet) {
+    S.ewallet = d.wallet;
+    document.querySelectorAll("[data-wallet]").forEach(b => b.classList.toggle("on", b === t));
+    if ($("mconfirm")) $("mconfirm").innerHTML = `${ic("check")} Approve ${esc(S.ewallet)}`;
+  }
+  else if (t.id === "mconfirm") {
+    const val = S.pmethod === "CASH" ? parseFloat($("mtendered").value) : undefined;
+    await submitOrder(val);
+  }
   else if (t.id === "clear") resetOrder();
   else if (t.id === "print") window.print();
   else if (t.id === "ask") ask($("goal").value);
@@ -806,11 +961,13 @@ document.addEventListener("input", e => {
     S.pin = isNaN(lat) || isNaN(lng) ? null : [lat, lng]; requestQuote();
   }
   else if (id === "tendered") renderSummary();
+  else if (id === "mtendered") { $("tendered").value = e.target.value; updateModalCash(); renderSummary(); }
 });
 document.addEventListener("change", e => { if (e.target.id === "cmember") requestQuote(); else if (e.target.id === "chk") checkCustomer(e.target.value); });
 document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "goal") ask(e.target.value);
-  if (e.key === "Escape") $("modal").innerHTML = "";
+  if (e.key === "Enter" && e.target.id === "mtendered" && !$("mconfirm")?.disabled) $("mconfirm").click();
+  if (e.key === "Escape") closeModal();
 });
 
 const tick = () => $("clock").textContent = new Date().toLocaleString([], {weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
@@ -820,8 +977,10 @@ refresh();
 setInterval(async () => {  // live refresh of stock, history and reports (form inputs are never redrawn)
   const a = document.activeElement;
   if (["INPUT", "SELECT"].includes(a?.tagName) && $("panel").contains(a)) return;
-  S.state = await api("/api/state"); syncCart(); renderMenu(); renderCart(); customerHint();
-  if (!panelDirty()) renderPanel();  // keep half-typed changes on the Menu / Customers page
+  try {
+    S.state = await api("/api/state"); syncCart(); renderMenu(); renderCart(); customerHint();
+    if (!panelDirty()) renderPanel();  // keep half-typed changes on the Menu / Customers page
+  } catch {}
 }, 5000);
 </script>
 </body>
