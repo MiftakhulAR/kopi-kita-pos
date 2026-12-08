@@ -17,7 +17,7 @@ from pathlib import Path
 from data import load_sample_data
 from db import Database
 from functional import haversine_km, sales_report
-from main import DELIVERY_FEE, DISCOUNT_RATE, current_kb, price_order, records
+from main import CAFE_LOCATION, DELIVERY_FEE, DISCOUNT_RATE, current_kb, price_order, records
 from models import ORDER_TYPES, Customer, Drink, Food, Order, make_payment
 from rules import RULE_GUIDE, RULE_TEXT
 
@@ -26,7 +26,6 @@ HOST = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"  # open to the interne
 HERE = Path(__file__).parent
 INDEX = HERE / "static" / "index.html"
 DB_PATH = HERE / "cafe.db"
-CAFE_LOCATION = (3.0785, 101.5530)  # cafe pin on the map (Shah Alam)
 MAX_DELIVERY_KM = 10
 LOCK = threading.Lock()  # one request at a time touches the shared objects and the DB
 

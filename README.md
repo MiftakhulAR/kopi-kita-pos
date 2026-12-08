@@ -5,8 +5,8 @@
 python server.py           # WEB: buka http://127.0.0.1:8000 (Ctrl+C untuk stop)
 python server.py --reset   # hapus cafe.db, mulai lagi dari data contoh (bagus sebelum demo)
 python server.py --share   # WEB + link publik ngrok untuk teman kelompok (link tercetak di terminal)
-python main.py demo        # skenario end-to-end di terminal (OUTPUT 1-7)
-python main.py             # menu teks (ketik ANGKA pilihan: 1-6, 0 keluar)
+python main.py demo        # skenario end-to-end di terminal (OUTPUT 1-7), pakai SQLite sementara (cafe.db tidak berubah)
+python main.py             # menu teks (ketik ANGKA pilihan: 1-6, 0 keluar), order tersimpan ke cafe.db
 python lexer_demo.py       # token, AST, bytecode (OUTPUT 8-11) untuk Q4(b)
 python test_pos.py         # self-check
 ```
@@ -45,12 +45,13 @@ Batas versi gratis (wajar untuk prototipe):
 | File | Isi | Soal |
 |---|---|---|
 | `models.py` | `MenuItem` → `Food`, `Drink`; `Customer`; `Order`; `Payment` → `CashPayment`, `QRPayment`, `EWalletPayment`; `OrderLine` (immutable) | Q1 |
-| `db.py` | SQLite (`cafe.db`): 4 tabel, load saat start, simpan tiap transaksi | Q1, Q4(c) |
-| `data.py` | data contoh: 12 menu, 5 customer, 8 order (dipakai untuk isi DB pertama kali) | Q1 |
+| `db.py` | SQLite (`cafe.db`): satu-satunya metode penyimpanan untuk web, CLI dan demo. 4 tabel, load saat start, simpan tiap transaksi | Q1, Q4(c) |
+| `data.py` | data contoh: 12 menu, 5 customer, 8 order (hanya untuk mengisi DB yang masih kosong) | Q1 |
 | `functional.py` | laporan penjualan: lambda, map, filter, reduce, rekursi + pattern matching, compose, higher-order `revenue_by`, `haversine_km` (pure); versi imperatif untuk perbandingan | Q2 |
 | `rules.py` | rule engine gaya Prolog: fakta, 5 aturan (diskon, free drink, restock, VIP, free delivery), unifikasi, backtracking | Q3 |
-| `main.py` | `price_order()` + `checkout()` = alur end-to-end; CLI | Q1–Q4 |
+| `main.py` | `open_store()` (SQLite) + `price_order()` + `checkout()` = alur end-to-end; CLI; demo termasuk 2 order delivery (free_delivery berhasil & gagal) | Q1–Q4 |
 | `server.py` + `static/index.html` | web kasir: ketik nama customer, pilih item, dine-in/takeaway/delivery + peta, bayar cash/QR/e-wallet, struk, laporan, rule engine | Q1–Q4 |
+| `class_diagram.md` | diagram kelas (Mermaid) | Q1(a) |
 | `lexer_demo.py` | analisis leksikal/sintaks/bytecode dari 1 baris kode asli | Q4(b) |
 | `render.yaml`, `vercel.json`, `.gitignore` | konfigurasi deploy online (Render = backend, Vercel = tampilan) | — |
 | `static/img/menu/`, `CREDITS.md` | foto menu (Wikimedia Commons, lisensi CC) + sumbernya untuk daftar referensi | — |
